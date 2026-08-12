@@ -1,0 +1,18 @@
+.venv
+__pycache__
+
+# pdm
+.pdm-python
+
+.env
+
+# k8s Secret holds real credentials — never commit. The placeholder template is
+# excluded too (see the root .gitignore): it documents which keys the Secret
+# needs, which is shape we keep out of the public copy. Both stay on disk only.
+k8s/secret.yaml
+k8s/secret.example.yaml
+
+# log
+/log
+
+# JOURNEY.md is deliberately NOT ignored — the README links it as a build journal.

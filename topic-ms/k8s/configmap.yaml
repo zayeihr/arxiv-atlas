@@ -1,0 +1,77 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: topic-ms-config
+data:
+  # Which environment profile the service runs as (DEVT/STAGING/PROD/TESTING).
+  # Non-secret: it's a mode flag, not a credential. Required field in Settings.
+  DEPLOYMENT_ENV: "DEVT"
+
+  # Human-readable service name used in telemetry/logs. Non-secret label.
+  # Required field in Settings.
+  SERVICE_NAME: "Topic MS"
+
+  # The path prefix the Ingress mounts this service at (see k8s/ingress.yaml
+  # in agent-ms, and both READMEs' port-allocation table). FastAPI uses this
+  # only to generate correct external URLs in the OpenAPI schema/Swagger/
+  # ReDoc — the Ingress's rewrite-target strips the prefix before the request
+  # reaches this pod, so actual routing is unaffected either way. Overrides
+  # the settings.py default of "/template".
+  FASTAPI_ROOT_PATH: "/topic"
+
+  # Name of the Mongo database this service owns (topics live here).
+  # Non-secret: just a database name; the connection string is the secret.
+  MONGO_DB_NAME: "internTopicDB"
+
+  # DB that owns the canonical articles the classifier writes topicId back onto.
+  # Non-secret: a database name, not credentials.
+  ARTICLE_DB_NAME: "internArticleDB"
+
+  # Collection within ARTICLE_DB_NAME holding the article docs.
+  # Not in .env, so this is the Settings default. Non-secret name.
+  ARTICLE_COLLECTION_NAME: "articles"
+
+  # RabbitMQ broker hostname. Placeholder in this public copy — substitute the
+  # real broker host before applying. The user/pass that authenticate to it are
+  # the actual secrets (see Secret).
+  RABBITMQ_HOST: "<broker-host>"
+
+  # Broker port. 5671 = TLS (amqps). Quoted because ConfigMap values must be
+  # strings — an unquoted 5671 is rejected as a numeric by the API server.
+  RABBITMQ_PORT: "5671"
+
+  # Virtual host on the broker (the provider names it after the account).
+  # Placeholder in this public copy — substitute the real vhost before applying.
+  # It's a routing namespace, not an auth token, but it does identify the account.
+  RABBITMQ_VHOST: "<vhost>"
+
+  # Queue this service consumes article messages from. Non-secret routing name.
+  # Not in .env, so this is the Settings default.
+  RABBITMQ_ARTICLE_QUEUE: "q.articles-for-topic"
+
+  # AWS region for Bedrock calls. Non-secret: the bearer token is the secret.
+  AWS_REGION: "us-west-2"
+
+  # Bedrock model id used for classification/fallback. Non-secret config choice.
+  # Not in .env, so this is the Settings default.
+  CLAUDE_MODEL_ID: "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+
+  # Min confidence to accept a classification. Quoted so the float isn't
+  # rejected as a numeric. From .env (overrides the 0.65 default).
+  CONFIDENCE_THRESHOLD: "0.73"
+
+  # Above this many embedded articles, use multi-round sampling for coherence.
+  # Quoted integer. Not in .env, so this is the Settings default.
+  COHERENCE_MULTI_SAMPLE_THRESHOLD: "200"
+
+  # Number of independent sample draws to average when the threshold above is
+  # crossed. Quoted integer. Not in .env, so this is the Settings default.
+  COHERENCE_SAMPLE_ROUNDS: "3"
+
+  # OpenTelemetry exporters forced off: the image currently crashes on OTel
+  # init because opentelemetry-exporter-otlp-proto-grpc isn't installed.
+  # These are consumed by the OTel SDK (not the Settings class) — harmless
+  # extra keys, since Settings uses extra="ignore".
+  OTEL_TRACES_EXPORTER: "none"
+  OTEL_METRICS_EXPORTER: "none"
+  OTEL_LOGS_EXPORTER: "none"

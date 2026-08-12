@@ -1,0 +1,1350 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "AEN Topic MS",
+    "description": "✨ Welcome to AEN Topic MS ✨",
+    "version": "1.0.0"
+  },
+  "servers": [
+    {
+      "url": "",
+      "description": "DEVT environment"
+    }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "system",
+          "system"
+        ],
+        "summary": "Health check endpoint",
+        "description": "Used by k8s readiness and liveness probe for health check",
+        "operationId": "healthcheck_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/items": {
+      "get": {
+        "tags": [
+          "sample"
+        ],
+        "summary": "Get Items Endpoint",
+        "operationId": "get_items_endpoint_v1_items_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_ItemResponse__"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "sample"
+        ],
+        "summary": "Create Item Endpoint",
+        "operationId": "create_item_endpoint_v1_items_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tokens": {
+      "get": {
+        "tags": [
+          "sample"
+        ],
+        "summary": "Get Tokens Endpoint",
+        "operationId": "get_tokens_endpoint_v1_tokens_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ItemToken_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearerCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/v1/topics/cold-start": {
+      "get": {
+        "tags": [
+          "topics"
+        ],
+        "summary": "Cold Start Status Endpoint",
+        "description": "Report cold-start job status (idle / running / done / failed).",
+        "operationId": "cold_start_status_endpoint_v1_topics_cold_start_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_dict_"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "topics"
+        ],
+        "summary": "Start Cold Start Endpoint",
+        "description": "Kick off a full cold-start run in the background and return immediately.\n\nThe job takes many minutes (embed thousands of articles -> cluster -> label\nwith Claude -> wipe + rebuild topics), far longer than an HTTP request can\nstay open — so we launch it as a background task and return right away. The\ntask auto-retries on transient failures, resuming from the embedding cache.\nPoll GET /topics/cold-start for progress.",
+        "operationId": "start_cold_start_endpoint_v1_topics_cold_start_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_dict_"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/topics/import": {
+      "post": {
+        "tags": [
+          "topics"
+        ],
+        "summary": "Import Topics Endpoint",
+        "description": "Upload an .xlsx of topics (columns: label, description) and insert them.\n\nAppends to the existing taxonomy (does NOT wipe). Inserting each topic\ntriggers Atlas to auto-embed it, same as manual creation. Returns how many\nwere imported. Fast enough to run inline — no background task needed.",
+        "operationId": "import_topics_endpoint_v1_topics_import_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import_topics_endpoint_v1_topics_import_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_dict_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/topics/push-articles": {
+      "post": {
+        "tags": [
+          "topics"
+        ],
+        "summary": "Push Articles Endpoint",
+        "description": "Push articles from internArticleDB onto q.articles-for-topic.\n\nTest harness: feeds real articles through the same queue the Article MS uses,\nso the full consume -> classify -> stamp-topicId pipeline runs end-to-end.\nThe consumer processes them asynchronously; this returns once all are\npublished. Pass ?limit=N to send only the first N (default: all).",
+        "operationId": "push_articles_endpoint_v1_topics_push_articles_post",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_dict_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "topics"
+        ],
+        "summary": "Push Articles Status Endpoint",
+        "description": "Report live progress of the current push batch (changed / untouched /\nfailed / remaining). Poll this while the consumer classifies.\n\nCounters are in-memory and single-process: a server restart resets them, so\nafter a mid-run restart the numbers only reflect work done since the restart.",
+        "operationId": "push_articles_status_endpoint_v1_topics_push_articles_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_dict_"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/topics/embeddings": {
+      "post": {
+        "tags": [
+          "topics"
+        ],
+        "summary": "Embed Endpoint",
+        "description": "Backfill the `embedding` field on topic or article docs that lack one.\n\nIdempotent: only embeds docs missing `embedding`, so it's safe to call\nrepeatedly (e.g. after new topics/articles are added). Pass ?limit=N to\ncap how many are embedded this call (default: all missing).",
+        "operationId": "embed_endpoint_v1_topics_embeddings_post",
+        "parameters": [
+          {
+            "name": "target",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "topic",
+                "article"
+              ],
+              "type": "string",
+              "title": "Target"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_dict_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/topics": {
+      "get": {
+        "tags": [
+          "topics"
+        ],
+        "summary": "List Topics Endpoint",
+        "description": "Full taxonomy list with each topic's live article count.\n\nBacks the operator \"browse topics\" view. Unlike /topics/distribution\n(which returns only {topic_id: count} and an \"unclassified\" bucket) and\n/topics/similar (only pairs above a threshold), this returns every topic\nwith its label and description. articleCount is the same number\n/distribution reports for that topic. Sorted by label; empty list (not a\n404) when there are no topics. Read-only, no PROTECTED — same trust level\nas the other topic GETs.",
+        "operationId": "list_topics_endpoint_v1_topics_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_dict__"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/topics/distribution": {
+      "get": {
+        "tags": [
+          "topics"
+        ],
+        "summary": "Topic Distribution Endpoint",
+        "description": "Article count per topicId, for the orchestrator agent's get_distribution tool.\n\nFeeds the split-candidate gate (90th percentile + absolute floor): the\norchestrator needs to see which topics have accumulated an anomalously\nlarge share of articles before it's worth running propose_split on them.\nRead-only aggregation — no PROTECTED, Agent MS is a trusted caller.",
+        "operationId": "topic_distribution_endpoint_v1_topics_distribution_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_dict_"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/topics/similar": {
+      "get": {
+        "tags": [
+          "topics"
+        ],
+        "summary": "Similar Topics Endpoint",
+        "description": "Topic pairs whose description embeddings are more similar than `threshold`.\n\nBacks the orchestrator's get_similar tool, which uses this to find\nmerge candidates — two topics covering near-identical ground are worth\na propose_merge look. Pass ?threshold=0.0-1.0 to override the default\n(TOPIC_SIMILARITY_THRESHOLD in .env) for a single call.",
+        "operationId": "similar_topics_endpoint_v1_topics_similar_get",
+        "parameters": [
+          {
+            "name": "threshold",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "default": 0.85,
+              "title": "Threshold"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_dict__"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/topics/{topic_id}/sample": {
+      "get": {
+        "tags": [
+          "topics"
+        ],
+        "summary": "Topic Sample Endpoint",
+        "description": "Random sample of up to `n` articles belonging to `topic_id`.\n\nBoth propose_merge and propose_split need to read real article content\n(not just the topic's label/description) before deciding whether a\nmerge/split makes sense — this is how those sub-agents see actual\ncoverage. summarizedText is truncated for prompt budget, not display.",
+        "operationId": "topic_sample_endpoint_v1_topics__topic_id__sample_get",
+        "parameters": [
+          {
+            "name": "topic_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Topic Id"
+            }
+          },
+          {
+            "name": "n",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 10,
+              "title": "N"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_dict__"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/topics/{topic_id}/articles": {
+      "get": {
+        "tags": [
+          "topics"
+        ],
+        "summary": "Topic Articles Endpoint",
+        "description": "Paginated full article set for one topic, for the browse-topics detail view.\n\nDistinct from /sample (a random truncated sample sized for LLM prompt\nbudget): this is for display, so summarizedText is returned in full and the\nresponse carries `total` (the topic's full article count) for the pager UI.\nEach item has both `title` (original-language headline, often CJK) and\n`translatedTitle` (English) — an English operator UI wants the latter.\nNewest-classified articles come first. An unknown topic_id returns empty\nitems with total 0 (no 404, consistent with /sample). Read-only, no\nPROTECTED — same trust level as the other topic GETs.",
+        "operationId": "topic_articles_endpoint_v1_topics__topic_id__articles_get",
+        "parameters": [
+          {
+            "name": "topic_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Topic Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_dict_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/topics/{topic_id}/coherence": {
+      "get": {
+        "tags": [
+          "topics"
+        ],
+        "summary": "Topic Coherence Endpoint",
+        "description": "Average pairwise cosine similarity among a sample of `topic_id`'s articles.\n\npropose_split's Gate 2: a topic must be both large (Gate 1, already\nchecked by the agent via /topics/distribution) AND incoherent (this score\n< 0.55) before sub-clustering it into smaller topics is worth running — a\nbig topic that's still tightly coherent doesn't need splitting.",
+        "operationId": "topic_coherence_endpoint_v1_topics__topic_id__coherence_get",
+        "parameters": [
+          {
+            "name": "topic_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Topic Id"
+            }
+          },
+          {
+            "name": "sample",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 50,
+              "title": "Sample"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_dict_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/proposals": {
+      "post": {
+        "tags": [
+          "proposals"
+        ],
+        "summary": "Create Proposal Endpoint",
+        "description": "Record a merge/split proposal from the propose_merge / propose_split tools.\n\nThis is the agent's write side: a sub-agent decides two topics should\nmerge (or one should split) and persists that decision here so a human\n(or an approval policy) can review it via GET /proposals before anything\nin the taxonomy actually changes.\n\nServer-populates `sourceTopics` — a snapshot of each topicId's current\nlabel/description — so a reviewer can see WHICH topics are affected without\na live lookup (approve deletes those topics, so a lookup would fail for\nresolved proposals). Clients send only {type, topicIds, proposedTopics,\njustification}; anything they put in sourceTopics is overwritten here. A\ntopicId with no matching topic gets an \"(unknown)\" placeholder rather than\nfailing the whole request.",
+        "operationId": "create_proposal_endpoint_v1_proposals_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Proposal"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_dict_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "proposals"
+        ],
+        "summary": "List Proposals Endpoint",
+        "description": "List/filter proposals — also the agent's check_merge_history mechanism.\n\nBefore propose_merge suggests a pair again, it calls this with\n?status=rejected&topicIds=<a>,<b> to check whether that exact pair was\nalready rejected — rejected proposals are never deleted (see\nreject_proposal_endpoint), so this query is the agent's persistent memory\nof past decisions. topicIds is a comma-separated list of UUIDs and\nmatches via $all (every id in the list must appear in a proposal's\ntopicIds), not merely intersect.",
+        "operationId": "list_proposals_endpoint_v1_proposals_get",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "topicIds",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Topicids"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_Proposal__"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/proposals/{proposal_id}/approve": {
+      "post": {
+        "tags": [
+          "proposals"
+        ],
+        "summary": "Approve Proposal Endpoint",
+        "description": "Resolve a pending proposal by applying its merge/split to the taxonomy.\n\nProposals resolve exactly once — 404s if this one isn't currently\n\"pending\" — so a double-click or retried request can't apply the same\nmerge/split twice. The merge/split ordering below matters:\n\n- merge: create the merged topic FIRST, then delete the old topics, then\n  reclassify their articles. If the old topics were deleted before\n  reclassifying, that'd be fine too, but if we reclassified before\n  deleting, classify_article's $vectorSearch would still see the old\n  topics and could just re-match them — deleting first forces every\n  former member onto something else (ideally the new merged topic).\n- split: fetch the original topic's current members FIRST (need that\n  list before anything changes), create the new sub-topics, delete the\n  original, THEN reclassify — same reasoning as merge: the original must\n  be gone before reclassification runs, or split-out articles could\n  re-match the topic they were just split out of.",
+        "operationId": "approve_proposal_endpoint_v1_proposals__proposal_id__approve_post",
+        "parameters": [
+          {
+            "name": "proposal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Proposal Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_dict_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/proposals/{proposal_id}/reject": {
+      "post": {
+        "tags": [
+          "proposals"
+        ],
+        "summary": "Reject Proposal Endpoint",
+        "description": "Resolve a pending proposal by rejecting it, without touching the taxonomy.\n\nSame one-shot 404 rule as approve. Rejected proposals are never deleted —\nthat's what makes GET /proposals?status=rejected&topicIds=... a real\ncheck_merge_history: an agent that would otherwise re-propose the same\npair on every run can see it was already turned down.",
+        "operationId": "reject_proposal_endpoint_v1_proposals__proposal_id__reject_post",
+        "parameters": [
+          {
+            "name": "proposal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Proposal Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_dict_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/articles/low-confidence": {
+      "get": {
+        "tags": [
+          "articles"
+        ],
+        "summary": "Low Confidence Articles Endpoint",
+        "description": "Articles the classifier force-fit via the Claude fallback.\n\nA claude_fallback article is one $vectorSearch wasn't confident about, so\nClaude picked the nearest existing topic even when nothing really fit. This\nfeeds an agent that checks whether a cluster of these represents a topic the\ntaxonomy is missing. Read-only, no PROTECTED — same trust level as the other\ntaxonomy-read endpoints (/topics/distribution etc).\n\nPass ?since=<ISO datetime> to scope to fallbacks classified at/after then;\nomit for all. In steady state callers should pass `since` — the service\nlogs a warning past 500 rows rather than enforcing a hard cap.",
+        "operationId": "low_confidence_articles_endpoint_v1_articles_low_confidence_get",
+        "parameters": [
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_dict__"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/agent-schedule": {
+      "get": {
+        "tags": [
+          "articles"
+        ],
+        "summary": "Get Agent Schedule Endpoint",
+        "description": "Return the next/last timestamps for each of the three independent checks.\n\nMerge, split, and coverage-gap each schedule themselves separately, so this\nreturns a next/last pair per check. The agent_schedule collection is a\nsingleton — read the first/only doc. A heartbeat script polls this to decide\nwhich checks are due (next*CheckAt) and to window \"articles since the last\ncheck\" (last*CheckAt), so it's an unauthenticated cheap read (no PROTECTED).\nEvery field is null until first set.",
+        "operationId": "get_agent_schedule_endpoint_v1_agent_schedule_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_dict_"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "articles"
+        ],
+        "summary": "Put Agent Schedule Endpoint",
+        "description": "Partially upsert the singleton schedule's six per-check timestamps.\n\nPARTIAL update: only fields actually provided (non-null) in the body are\nwritten, so a caller advancing just one check's cadence (e.g.\nnextMergeCheckAt) never touches the other five. Updates the one existing doc\nin place rather than inserting a new one, so the collection never grows past\na single row. No PROTECTED — same trust level as proposal creation (Agent MS\nis a trusted internal caller writing its own working state).",
+        "operationId": "put_agent_schedule_endpoint_v1_agent_schedule_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentScheduleBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_dict_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AgentScheduleBody": {
+        "properties": {
+          "nextMergeCheckAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextmergecheckat"
+          },
+          "lastMergeCheckAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastmergecheckat"
+          },
+          "nextSplitCheckAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextsplitcheckat"
+          },
+          "lastSplitCheckAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastsplitcheckat"
+          },
+          "nextCoverageGapCheckAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextcoveragegapcheckat"
+          },
+          "lastCoverageGapCheckAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastcoveragegapcheckat"
+          }
+        },
+        "type": "object",
+        "title": "AgentScheduleBody"
+      },
+      "ApiResponse_ItemToken_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ItemToken"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponse[ItemToken]"
+      },
+      "ApiResponse_dict_": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponse[dict]"
+      },
+      "ApiResponse_list_ItemResponse__": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/ItemResponse"
+            },
+            "type": "array",
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponse[list[ItemResponse]]"
+      },
+      "ApiResponse_list_Proposal__": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/Proposal"
+            },
+            "type": "array",
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponse[list[Proposal]]"
+      },
+      "ApiResponse_list_dict__": {
+        "properties": {
+          "data": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponse[list[dict]]"
+      },
+      "Body_import_topics_endpoint_v1_topics_import_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "title": "File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_import_topics_endpoint_v1_topics_import_post"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "ItemRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "description"
+        ],
+        "title": "ItemRequest"
+      },
+      "ItemResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description"
+        ],
+        "title": "ItemResponse"
+      },
+      "ItemToken": {
+        "properties": {
+          "access_token": {
+            "type": "string",
+            "title": "Access Token"
+          },
+          "refresh_token": {
+            "type": "string",
+            "title": "Refresh Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "access_token",
+          "refresh_token"
+        ],
+        "title": "ItemToken"
+      },
+      "Proposal": {
+        "properties": {
+          "_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": " Id"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "merge",
+              "split",
+              "new_topic"
+            ],
+            "title": "Type"
+          },
+          "topicIds": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Topicids"
+          },
+          "articleIds": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Articleids",
+            "default": []
+          },
+          "proposedTopics": {
+            "items": {
+              "$ref": "#/components/schemas/ProposedTopic"
+            },
+            "type": "array",
+            "title": "Proposedtopics"
+          },
+          "justification": {
+            "type": "string",
+            "title": "Justification"
+          },
+          "sourceTopics": {
+            "items": {
+              "$ref": "#/components/schemas/SourceTopic"
+            },
+            "type": "array",
+            "title": "Sourcetopics",
+            "default": []
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected"
+            ],
+            "title": "Status",
+            "default": "pending"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "modifiedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Modifiedat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "topicIds",
+          "proposedTopics",
+          "justification"
+        ],
+        "title": "Proposal"
+      },
+      "ProposedTopic": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "description"
+        ],
+        "title": "ProposedTopic",
+        "description": "A new topic the agent wants to create from a merge/split.\n\nCarries its own generated description so it can be embedded properly on\napprove, instead of the endpoint reusing the proposal's justification as a\nstand-in description for every new topic."
+      },
+      "SourceTopic": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "description"
+        ],
+        "title": "SourceTopic",
+        "description": "A snapshot of an existing topic named in `topicIds`, taken at proposal\ncreation time.\n\nServer-populated (clients never send it). Frozen here because approve\nDELETES the source topics, so a live lookup would fail for resolved\nproposals — the reviewer needs the label/description that existed when the\nproposal was made."
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    },
+    "securitySchemes": {
+      "OAuth2PasswordBearerCookie": {
+        "type": "oauth2",
+        "flows": {
+          "password": {
+            "scopes": {},
+            "tokenUrl": "token"
+          }
+        }
+      },
+      "HTTPBearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "system",
+      "description": "System endpoints"
+    },
+    {
+      "name": "sample",
+      "description": "Sample endpoints"
+    },
+    {
+      "name": "topics",
+      "description": "Topic taxonomy / cold-start endpoints"
+    },
+    {
+      "name": "proposals",
+      "description": "Agent MS merge/split proposal endpoints"
+    },
+    {
+      "name": "articles",
+      "description": "Article provenance / agent-schedule endpoints"
+    }
+  ]
+}

@@ -1,0 +1,327 @@
+# ---------------------------------------------------------------------------
+# NOTE — public copy. The internal deployment identifiers in this pipeline are
+# placeholders or CI/CD variables, not literals: the GitOps deployments repo
+# path, the shared CI template project/ref, one runner tag, and the image name
+# prefix. The real values are recorded in the gitignored root .env (ATLAS_CI_*).
+#
+# Consequence: this file is NOT runnable as-is, and must never be copied back
+# over the GitLab original — it would replace working config with placeholders.
+# ---------------------------------------------------------------------------
+include:
+  # Placeholder: set to your shared CI template project. Cannot be a
+  # CI/CD variable — `include:` does not reliably expand them.
+  - project: "<group>/<ci-templates-project>"
+    ref: "<tag>" # DO NOT USE "main" here!
+    file:
+      - /templates/.gitlab-ci-aws.yml
+      - /templates/.gitlab-ci-docker-build.yml
+
+variables:
+  # --- Docker ---
+  # Docker creds come from the ecr-auth dotenv; registry/tag are set per-branch
+  # in docker-build's before_script.
+  DOCKER_USER: "AWS"
+
+  # --- AWS ---
+  AWS_DEFAULT_REGION: "ap-southeast-1"
+  AWS_EC2_METADATA_DISABLED: "true"
+
+  # --- GitOps (deployments repo) ---
+  # Deployments repo lives on the same GitLab instance, single branch with
+  # dev/ and prod/ folders. The app branch picks which folder we bump.
+  # DEPLOY_REPO_PATH is deliberately NOT set here — it names an internal
+  # group/project. Set it as a CI/CD project variable (Settings > CI/CD >
+  # Variables); the deployment-bump job below reads it from the env.
+  DEPLOY_REPO_BRANCH: "main"
+  # Prefix applied to the pushed image name, e.g. "<prefix>-topic-ms".
+  # Also a CI/CD project variable so the internal prefix stays out of git.
+  # yq is downloaded at runtime — runners are no-root, can't apt-install.
+  YQ_VERSION: "v4.44.3"
+
+default:
+  tags:
+    - non_privileged
+    - no_root
+    - <runner-tag> # internal runner fleet tag
+
+workflow:
+  rules:
+    # Only direct pushes to develop or main — skips MR pipelines, schedules,
+    # web/api/trigger runs, and every other branch. A develop→main merge lands
+    # as a push on main and is picked up by the second rule.
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "develop"
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"
+
+stages:
+  - build
+  - test
+  - package-build
+  - package-test
+  - infra
+  - deploy
+  - acceptance
+  - publish
+  - infra-prod
+  - production
+
+# Semantic release (replaces to-be-continuous/semantic-release).
+#
+# Needs .releaserc.json at the app repo root and a GL_TOKEN CI/CD variable
+# with api + write_repository scopes (Developer or higher). The release job
+# exports it as GITLAB_TOKEN, which @semantic-release/gitlab picks up.
+#
+# develop: info job emits LAST (always) and NEXT (when commits warrant it),
+#          then the release job tags + publishes.
+# main:    info job emits LAST only — main is a promotion of an already-built
+#          develop image, so no new version and no release.
+
+.semrel-base: &semrel-base
+  # Full node:lts, not -slim — we need git + ca-certificates and the runners
+  # are non-root, so apt-get is off the table.
+  image: $NEXUSREPO_DOCKER_PROXY_HOSTNAME/node:lts
+  tags:
+    - non_privileged
+    - no_root
+    - <runner-tag> # internal runner fleet tag
+
+# Dry-run that drops version info into a dotenv artifact via
+# @semantic-release/exec hooks. analyzeCommitsCmd always fires, so LAST is
+# always written; verifyReleaseCmd only fires when a release is warranted, so
+# NEXT is conditional. Same behaviour as the tbc template.
+#
+# --branches override lets the info job fire on both develop and main without
+# touching the committed .releaserc.json — the release job below uses the
+# committed config, which keeps real releases pinned to develop.
+semantic-release-info:
+  <<: *semrel-base
+  stage: .pre
+  rules:
+    - if: $CI_COMMIT_REF_PROTECTED == "true"
+  script:
+    # Tiny hook scripts that capture the values into the dotenv.
+    - |
+      cat > export-last-version.sh <<'EOF'
+      #!/bin/sh
+      echo "SEMREL_INFO_LAST_VERSION=$1" > semrel.env
+      EOF
+      chmod +x export-last-version.sh
+    - |
+      cat > export-next-version.sh <<'EOF'
+      #!/bin/sh
+      echo "SEMREL_INFO_NEXT_VERSION=$1" >> semrel.env
+      echo "SEMREL_INFO_NEXT_VERSION_TYPE=$2" >> semrel.env
+      EOF
+      chmod +x export-next-version.sh
+    # Overwrite .releaserc.json just for this job — exec plugin options must
+    # live in a config file, they can't be passed as CLI flags. The workspace
+    # is ephemeral, so the committed config is unaffected.
+    - |
+      cat > .releaserc.json <<'EOF'
+      {
+        "tagFormat": "${version}",
+        "plugins": [
+          ["@semantic-release/commit-analyzer", { "preset": "angular" }],
+          ["@semantic-release/exec", {
+            "analyzeCommitsCmd": "./export-last-version.sh ${lastRelease.version}",
+            "verifyReleaseCmd":  "./export-next-version.sh ${nextRelease.version} ${nextRelease.type}"
+          }]
+        ]
+      }
+      EOF
+    - touch semrel.env
+    # Pin the major so a future breaking semantic-release doesn't change
+    # this pipeline's behaviour out from under us.
+    - >
+      npx --yes
+      --package semantic-release@25
+      --package @semantic-release/commit-analyzer
+      --package @semantic-release/exec
+      semantic-release
+      --dry-run
+      --branches "$CI_COMMIT_REF_NAME"
+    - echo "--- semrel dotenv artifact:"
+    - cat semrel.env
+  artifacts:
+    reports:
+      dotenv: semrel.env
+    expire_in: 1 hour
+
+# Real release: tags and publishes a GitLab release. Uses the committed
+# .releaserc.json, which restricts releases to develop.
+semantic-release:
+  <<: *semrel-base
+  stage: publish
+  needs:
+    # Tag only after the manifest bump succeeds. Otherwise a failed bump
+    # would leave a release pointing at a version that never deployed, and
+    # the next run would treat it as LAST_VERSION and drift from there.
+    - job: deployment-bump
+  rules:
+    - if: $CI_COMMIT_BRANCH == "develop"
+  variables:
+    GITLAB_TOKEN: $GL_TOKEN
+  script:
+    - >
+      npx --yes
+      --package semantic-release@25
+      --package @semantic-release/commit-analyzer
+      --package @semantic-release/release-notes-generator
+      --package @semantic-release/gitlab
+      semantic-release
+      --ci
+
+# Docker build (replaces to-be-continuous/docker + docker-ecr).
+#
+# Split into two jobs because ECR auth needs aws-cli but kaniko is scratch-
+# based (no shell, no gpg). Creds hop the boundary via a dotenv artifact —
+# GitLab injects them into the build job's env before any script runs. The
+# canonical template's gpg-encrypted pattern only works when the push step
+# image ships gpg (e.g. crane), which kaniko doesn't.
+
+# Assume the branch's AWS role and emit ECR creds as a dotenv artifact.
+ecr-auth:
+  stage: build
+  extends: .invoke-ecr-token-retrieval
+  before_script:
+    - |
+      if [ "$CI_COMMIT_BRANCH" = "main" ]; then
+        export ROLE_ARN="$SH_PROD_ROLE_ARN"
+        export AWS_ECR_URL="$PROD_ECR_REGISTRY"
+      else
+        export ROLE_ARN="$SH_DEV_ROLE_ARN"
+        export AWS_ECR_URL="$ECR_REGISTRY"
+      fi
+    - !reference [.invoke-ecr-token-retrieval, before_script]
+  script:
+    - echo "DOCKER_USER=AWS" > ecr-auth.env
+    - echo "DOCKER_PASSWORD=$ECR_TOKEN" >> ecr-auth.env
+  artifacts:
+    reports:
+      dotenv: ecr-auth.env
+    expire_in: 20 minutes
+
+# Build + push. DOCKER_USER/DOCKER_PASSWORD are already in the env from
+# ecr-auth's dotenv; we just pick the registry and tag, then hand off to
+# the shared CI template.
+docker-build:
+  stage: package-build
+  extends: .build-and-push-docker-image
+  needs:
+    - job: ecr-auth
+      artifacts: true
+    # Pulls SEMREL_INFO_NEXT_VERSION / LAST_VERSION for the image tag.
+    - job: semantic-release-info
+      artifacts: true
+  before_script:
+    # Gate on the semantic-release version. rules:if can't see dotenv from
+    # needs: (rules are evaluated at pipeline creation, before needs: runs),
+    # so we gate here. exit 0 terminates the shell before kaniko's script:
+    # runs, so the job goes green and downstream needs: behave normally.
+    - |
+      if [ "$CI_COMMIT_BRANCH" = "main" ]; then
+        if [ -z "$SEMREL_INFO_LAST_VERSION" ]; then
+          echo "ERROR: No LAST_VERSION on main — has develop ever released?"
+          exit 1
+        fi
+        export DOCKER_TARGET_REGISTRY="$PROD_ECR_REGISTRY"
+        export DOCKER_TARGET_IMAGE="${IMAGE_NAME_PREFIX}$CI_PROJECT_NAME:$SEMREL_INFO_LAST_VERSION"
+      else
+        if [ -z "$SEMREL_INFO_NEXT_VERSION" ]; then
+          echo "No new version warranted by commits — skipping image build."
+          exit 0
+        fi
+        export DOCKER_TARGET_REGISTRY="$ECR_REGISTRY"
+        export DOCKER_TARGET_IMAGE="${IMAGE_NAME_PREFIX}$CI_PROJECT_NAME:$SEMREL_INFO_NEXT_VERSION"
+      fi
+
+# GitOps bump (replaces the old k8s deploy jobs). Bumps the image tag and
+# SERVICE_VERSION env var in the deployments repo; ArgoCD takes it from there.
+#
+# Needs DEPLOY_REPO_TOKEN — a project access token on the deployments repo
+# with api + write_repository scopes, Developer role or higher (the main
+# branch over there is protected).
+#
+# Branch mapping:  develop → dev/,  NEXT_VERSION
+#                  main    → prod/, LAST_VERSION
+
+deployment-bump:
+  stage: publish
+  image: $PIPELINE_COE_REGISTRY/container-base:latest
+  tags:
+    - non_privileged
+    - no_root
+    - <runner-tag> # internal runner fleet tag
+  needs:
+    # Need the version from semantic-release-info, and we only want to bump
+    # the manifest after the image push has actually succeeded.
+    - job: semantic-release-info
+      artifacts: true
+    - job: docker-build
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "develop"
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"
+  variables:
+    # We only touch the deployments repo, so skip cloning the app repo.
+    GIT_STRATEGY: none
+  script:
+    - |
+      if [ "$CI_COMMIT_BRANCH" = "main" ]; then
+        export TARGET_VERSION="$SEMREL_INFO_LAST_VERSION"
+        export TARGET_REGISTRY="$PROD_ECR_REGISTRY"
+        export ENV_DIR="prod"
+      else
+        export TARGET_VERSION="$SEMREL_INFO_NEXT_VERSION"
+        export TARGET_REGISTRY="$ECR_REGISTRY"
+        export ENV_DIR="dev"
+      fi
+    # No conventional commits on develop means no NEXT_VERSION, which means
+    # nothing was built and there's nothing to bump.
+    - |
+      if [ -z "$TARGET_VERSION" ]; then
+        echo "No new version from semantic-release — skipping manifest bump."
+        exit 0
+      fi
+    - curl -sSLo ./yq "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64"
+    - chmod +x ./yq
+    # The deployments repo rejects pushes whose committer email isn't a
+    # verified email of the pushing user, so look up the token's owner and
+    # use those exact values as the git identity.
+    - |
+      BOT_USER_JSON=$(curl --fail --silent --header "PRIVATE-TOKEN: ${DEPLOY_REPO_TOKEN}" "https://${CI_SERVER_HOST}/api/v4/user")
+      export BOT_EMAIL=$(echo "$BOT_USER_JSON" | jq -r '.email')
+      export BOT_NAME=$(echo "$BOT_USER_JSON" | jq -r '.name')
+      echo "Committing as: $BOT_NAME <$BOT_EMAIL>"
+    - git config --global user.email "$BOT_EMAIL"
+    - git config --global user.name "$BOT_NAME"
+    - git clone --depth 1 --branch "$DEPLOY_REPO_BRANCH" "https://oauth2:${DEPLOY_REPO_TOKEN}@${CI_SERVER_HOST}/${DEPLOY_REPO_PATH}.git" deployments
+    - cd deployments
+    - export MANIFEST="${ENV_DIR}/${CI_PROJECT_NAME}/deployment.yml"
+    - export IMAGE_REF="${TARGET_REGISTRY}/${IMAGE_NAME_PREFIX}${CI_PROJECT_NAME}:${TARGET_VERSION}"
+    - |
+      if [ ! -f "$MANIFEST" ]; then
+        echo "ERROR: $MANIFEST does not exist in the deployments repo."
+        exit 1
+      fi
+    # Match by container name so we don't disturb sidecars in the same pod.
+    - |
+      ../yq -i "(.spec.template.spec.containers[] | select(.name == \"${CI_PROJECT_NAME}\").image) = \"${IMAGE_REF}\"" "$MANIFEST"
+    # Match either SERVICE_VERSION or APP_VERSION so the same pipeline works
+    # across services that name this env var differently (app-ui uses
+    # APP_VERSION, others use SERVICE_VERSION).
+    - |
+      ../yq -i "(.spec.template.spec.containers[] | select(.name == \"${CI_PROJECT_NAME}\").env[] | select(.name == \"SERVICE_VERSION\" or .name == \"APP_VERSION\").value) = \"${TARGET_VERSION}\"" "$MANIFEST"
+    - echo "--- Updated manifest:"
+    - cat "$MANIFEST"
+    # Reruns on the same version produce no diff — bail out quietly.
+    - git add "$MANIFEST"
+    - |
+      if git diff --cached --quiet; then
+        echo "Manifest already at ${TARGET_VERSION} — nothing to commit."
+        exit 0
+      fi
+    # [skip ci] keeps the deployments repo from kicking off its own pipeline.
+    # The literal block is needed because the `): ` in the message would
+    # otherwise look like a YAML key/value separator.
+    - |
+      git commit -m "chore(${ENV_DIR}/${CI_PROJECT_NAME}): bump to ${TARGET_VERSION} [skip ci]"
+    - git push origin "$DEPLOY_REPO_BRANCH"

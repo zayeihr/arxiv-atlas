@@ -1,0 +1,130 @@
+# Kubernetes API group/version for Deployment objects. Deployments live in
+# the "apps" group at version v1 (stable).
+apiVersion: apps/v1
+# The object type. A Deployment manages a ReplicaSet, which in turn keeps the
+# desired number of identical Pods running and handles rolling updates.
+kind: Deployment
+metadata:
+  # Name of this Deployment object (unique within the namespace). kubectl and
+  # other objects refer to it by this name.
+  name: topic-ms
+  labels:
+    # Key/value tag on the Deployment itself. Used by humans and tooling
+    # (e.g. `kubectl get deploy -l app=topic-ms`) to find related objects.
+    app: topic-ms
+spec:
+  # How many Pod copies to run. Fixed at 1: this service is a RabbitMQ
+  # consumer bound to a single queue — running 2+ replicas would have them
+  # compete for the same messages and process each article's side effects
+  # (topicId writeback, proposals) in parallel with no coordination. Do NOT
+  # add an HPA or bump this.
+  replicas: 1
+  selector:
+    # How this Deployment finds the Pods it owns. It manages exactly the Pods
+    # whose labels match here. MUST be a subset of template.metadata.labels
+    # below, or the API server rejects the manifest.
+    matchLabels:
+      app: topic-ms
+  # The Pod blueprint. Every Pod the Deployment creates is stamped from this.
+  template:
+    metadata:
+      labels:
+        # Labels applied to each Pod. These must match spec.selector.matchLabels
+        # above so the Deployment recognizes the Pods as its own. A Service
+        # would also select Pods via this label.
+        app: topic-ms
+    spec:
+      containers:
+          # Name of the container within the Pod (shows up in `kubectl logs`,
+          # `kubectl describe`, and probe/event messages).
+        - name: topic-ms
+          # The image to run. "topic-ms:local" is a locally-built tag with no
+          # registry prefix.
+          image: topic-ms:local
+          # Never pull from a registry if the image is already present on the
+          # node. Required here: the image was built straight into minikube's
+          # own docker daemon (`eval $(minikube docker-env)` + `docker build`),
+          # so it exists on the node but NOT in any registry. The default
+          # (Always, implied by no explicit tag policy) would try to pull
+          # "topic-ms:local" from Docker Hub, fail with ErrImagePull, and the
+          # Pod would never start.
+          imagePullPolicy: IfNotPresent
+          ports:
+              # Port the app listens on inside the container (uvicorn serves
+              # FastAPI on 8000). This is informational/documentation for the
+              # cluster; it doesn't actually open the port.
+            - containerPort: 8000
+              # A human-friendly name for this port. Probes and Services can
+              # target "http" by name instead of repeating the number 8000,
+              # so if the port ever changes you update it in one place.
+              name: http
+          # Inject every key/value from these sources as environment variables
+          # into the container. This is how Settings (pydantic-settings) gets
+          # its config at boot — it reads env vars.
+          envFrom:
+              # Non-secret config (DB names, broker host, queue name, feature
+              # thresholds). See configmap.yaml.
+            - configMapRef:
+                name: topic-ms-config
+              # Credentials (Mongo URI, RabbitMQ user/pass, Bedrock token).
+              # Kept separate so secrets aren't sitting in the ConfigMap.
+            - secretRef:
+                name: topic-ms-secret
+          # --- Health probes ---------------------------------------------------
+          # All three hit GET /health (returns {"message":"ok"}) on the "http"
+          # port. They answer three DIFFERENT questions; see each below.
+
+          # startupProbe: "has the app finished booting yet?" While this probe
+          # is failing, the readiness and liveness probes are HELD OFF entirely.
+          # This matters because the lifespan handler in main.py calls
+          # init_db() (MongoDB Atlas) and init_consumer() (CloudAMQP) on boot
+          # with NO try/except — a slow network round-trip to those managed
+          # services can take a while, and liveness must not start killing the
+          # Pod during that window. periodSeconds 5 × failureThreshold 30 =
+          # up to 150s of grace before the container is declared failed.
+          startupProbe:
+            httpGet:
+              # Path to request. /health has no router prefix, so it's served
+              # at the root.
+              path: /health
+              # Target the port by its name ("http" = 8000) rather than the
+              # number, so this survives a port change.
+              port: http
+            # Seconds between probe attempts.
+            periodSeconds: 5
+            # How many consecutive failures before the probe gives up. Once it
+            # gives up, the container is restarted. 30 × 5s = 150s startup grace.
+            failureThreshold: 30
+
+          # readinessProbe: "is the app ready to receive traffic right now?"
+          # On failure the Pod is removed from Service endpoints (stops getting
+          # requests) but is NOT restarted. Kept simple here — same /health.
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+
+          # livenessProbe: "is the app still alive, or wedged?" On sustained
+          # failure kubelet RESTARTS the container. Only begins after the
+          # startupProbe has succeeded, so boot-time slowness can't trip it.
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+          # --- Resources -------------------------------------------------------
+          resources:
+            # requests = what the scheduler reserves for this Pod when placing
+            # it on a node. The Pod is guaranteed at least this much.
+            requests:
+              # 100m = 0.1 of a CPU core (100 millicores).
+              cpu: 100m
+              # 256Mi = 256 mebibytes of RAM reserved.
+              memory: 256Mi
+            # limits = the hard ceiling. Exceeding the CPU limit gets the
+            # container throttled; exceeding the memory limit gets it
+            # OOM-killed and restarted.
+            limits:
+              # 1000m = 1 full CPU core.
+              cpu: 1000m
+              # 1Gi = 1 gibibyte. Embedding/coherence work can spike memory.
+              memory: 1Gi

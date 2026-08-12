@@ -1,0 +1,24 @@
+repos:
+  - repo: local
+    hooks:
+      - id: pdm-export-lock
+        name: "export locked packages to requirements.txt"
+        entry: bash -c 'pdm export -o requirements.txt --without-hashes --prod && git add requirements.txt'
+        language: python
+        additional_dependencies: ["pdm"]
+        pass_filenames: false
+        types: [file]
+        files: ^pdm.lock$
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    # Ruff version.
+    rev: v0.6.3
+    hooks:
+    # Run the linter.
+    - id: ruff
+      name: "fix files based on ruff lint"
+      # -- select I for isort like behavior
+      entry: bash -c 'ruff check --fix --select F,UP,B,SIM,I,E && git add -u'
+    # Run the formatter.
+    - id: ruff-format
+      name: "format files with ruff"
+      entry: bash -c 'ruff format && git add -u'

@@ -1,0 +1,82 @@
+[project]
+name = "template-ms"
+version = "0.1.0"
+description = "Template for microservices"
+authors = []
+dependencies = [
+    "fastapi==0.115.5",
+    "uvicorn==0.32.0",
+    "pydantic-settings==2.6.1",
+    "pytest==8.3.3",
+    "httpx==0.27.2",
+    "tzdata==2024.2",
+    "pyjwt[crypto]==2.9.0",
+    "pydantic==2.9.2",
+    "pytest-mock==3.14.0",
+    "pytest-asyncio==0.24.0",
+    "opentelemetry-api==1.38.0",
+    "opentelemetry-distro==0.59b0",
+    "opentelemetry-exporter-otlp-proto-http==1.38.0",
+    "beanie==1.27.0",  # pulls in motor + pymongo
+    "aio-pika==9.5.0",
+    "anthropic[bedrock]",
+    "numpy>=2.5.1",
+    "boto3>=1.43.46",
+    "hdbscan>=0.8.44",
+    "scikit-learn>=1.9.0",
+    "openpyxl>=3.1.5",
+    "python-multipart>=0.0.32",
+]
+requires-python = "==3.13.*"
+readme = "README.md"
+license = {text = "MIT"}
+
+[dependency-groups]
+dev = [
+    "commitizen==3.30.1",
+    "gitlint==0.19.1",
+    "pre-commit==4.0.1",
+    "ruff==0.7.3",
+    "pip-audit==2.7.3",
+    "mongomock-motor==0.0.36",
+]
+
+[tool.pdm.scripts]
+start = "uvicorn app.main:app --host localhost --port 8000 --reload"
+# start = "uvicorn app.main:app --host localhost --port 8000 --workers 3"
+setup_pdm = { composite = [
+    "pdm use",
+    "pdm install"
+]}
+setup_pre-commit = "pre-commit install"
+setup_gitlint = "gitlint install-hook"
+setup = { composite = ["setup_pdm", "setup_pre-commit", "setup_gitlint"]}
+add_exact = "pdm add {args} --save-exact"
+update_exact = "pdm update -d -u --update-all --save-exact"
+export = "pdm export -o requirements.txt --without-hashes --prod"
+
+[tool.pdm]
+distribution = false
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle
+    "F",    # Pyflakes
+    "UP",   # pyupgrade
+    "B",    # flake8-bugbear
+    "SIM",  # flake8-simplify
+    "I",    # isort
+    "PT",   # flake8-pytest-style
+]
+
+[tool.pytest.ini_options]
+# Sets the Python path to the current directory, allowing imports from the project root.
+pythonpath = "."
+
+testpaths = "tests" # Specifies the directory containing the test files
+
+# Configures pytest to automatically determine the best mode for handling asyncio tests.
+asyncio_mode = "auto"
+
+# Sets the default scope for asyncio fixtures to 'function', meaning they are created anew for each test function.
+asyncio_default_fixture_loop_scope = "function"  

@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: topic-ms-service
+  labels:
+    app: topic-ms
+spec:
+  type: ClusterIP
+  selector:
+    app: topic-ms
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+      protocol: TCP

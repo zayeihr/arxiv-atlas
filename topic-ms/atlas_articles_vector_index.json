@@ -1,0 +1,14 @@
+{
+  "fields": [
+    {
+      "type": "autoEmbed",
+      "modality": "text",
+      "path": "summarizedText",
+      "model": "voyage-4-large",
+      "numDimensions": 1024,
+      "quantization": "float",
+      "similarity": "cosine",
+      "indexingMethod": "hnsw"
+    }
+  ]
+}
