@@ -1,0 +1,43 @@
+# Custom
+test_data/
+log/
+.ruff_cache/
+.pdm-python
+.vscode/
+
+# Taken from https://shisho.dev/blog/posts/how-to-use-dockerignore/
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.Python
+.env
+pip-log.txt
+pip-delete-this-directory.txt
+.tox
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.log
+.git
+.mypy_cache
+.pytest_cache
+.hypothesis
+
+.venv
+__pycache__
+
+# pdm
+.pdm-python
+
+.env
+
+# log
+/log
+
+#Journey
+JOURNEY.md 
+k8s/

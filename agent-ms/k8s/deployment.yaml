@@ -1,0 +1,108 @@
+# Deployment: runs and manages the agent-ms pod(s).
+#
+# A Deployment declares a desired pod spec + replica count and keeps that many
+# pods running, recreating any that die. It does NOT expose the pods on the
+# network — that's the Service's job (service.yaml).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  # Name of the Deployment object itself.
+  name: agent-ms
+  labels:
+    # Label ON the Deployment object (for humans / kubectl filtering). This is
+    # separate from the pod labels further down.
+    app: agent-ms
+spec:
+  # Desired number of pod copies. One is fine for a manually-triggered
+  # maintenance service. NOTE: pass/heartbeat run state is in-memory and
+  # process-local (app/services/pass_service.py), so scaling >1 means a poll may
+  # hit a replica that never saw the run — keep at 1 unless that's addressed.
+  replicas: 1
+  selector:
+    # How the Deployment finds WHICH pods it owns: it manages every pod whose
+    # labels match these. This MUST match spec.template.metadata.labels below
+    # exactly, or the API server rejects the Deployment.
+    matchLabels:
+      app: agent-ms
+  # Pod template: the blueprint for each pod the Deployment creates.
+  template:
+    metadata:
+      labels:
+        # Labels stamped on each pod. Must match selector.matchLabels above AND
+        # the Service's selector (service.yaml) so the Service can find them.
+        app: agent-ms
+    spec:
+      containers:
+          # Container name (shown in `kubectl logs`, `kubectl describe`).
+        - name: agent-ms
+          # Local image tag. "local" is not in any registry, so the node must
+          # already have it (e.g. built into a local kind/minikube/docker
+          # cluster). Paired with imagePullPolicy: IfNotPresent below.
+          image: agent-ms:local
+          # IfNotPresent = use the node's local image if present, don't try to
+          # pull from a registry. Essential for a :local tag that can't be
+          # pulled. (The implicit default for non-:latest tags, set explicitly
+          # for clarity.)
+          imagePullPolicy: IfNotPresent
+          ports:
+              # The port the app listens on inside the container. uvicorn must
+              # bind 0.0.0.0:8001 (not localhost) for traffic to reach it. 8001
+              # (not topic-ms's 8000) per the shared port-allocation table in
+              # README.md.
+            - containerPort: 8001
+              # Naming the port lets probes and the Service refer to "http"
+              # instead of the number 8001 — change the number in one place.
+              name: http
+          # envFrom projects EVERY key of each referenced object as an env var.
+          # Order matters: later sources override earlier ones on key collision.
+          # ConfigMap first, then Secret (no overlapping keys here, so order is
+          # not load-bearing — but the Secret would win if there were).
+          envFrom:
+            - configMapRef:
+                name: agent-ms-config
+            - secretRef:
+                name: agent-ms-secret
+          # --- Probes -----------------------------------------------------------
+          # All three hit /health — the pod-INTERNAL route (app/controllers/
+          # system.py, mounted with no prefix). Do NOT use /template/health:
+          # FASTAPI_ROOT_PATH="/template" only affects doc/URL generation behind
+          # an ingress; the actual route served on the container port is /health.
+          # Probes talk straight to the container, bypassing any ingress.
+          #
+          # NOTE: unlike topic-ms, agent-ms's lifespan handler (app/main.py) does
+          # NO external calls at startup — no topic-ms, no Bedrock, no DB. So it
+          # boots fast and CANNOT crashloop just because a downstream is down.
+          # /health is a static 200, so these probes check "process is up and
+          # serving HTTP", not downstream reachability.
+
+          # startupProbe: gates the other two until the app has finished booting.
+          # 5s * 30 = up to 150s of grace before it's declared failed. Because
+          # boot is dependency-free this is generous headroom, not a necessity.
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
+          # readinessProbe: while failing, the pod is removed from the Service's
+          # endpoints (no traffic) but NOT restarted.
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+          # livenessProbe: while failing, kubelet RESTARTS the container. Static
+          # 200 means this only trips if the process hangs or dies.
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+          # --- Resources --------------------------------------------------------
+          # requests = guaranteed reservation used for scheduling; limits = hard
+          # ceiling. Exceeding the memory limit → OOMKill; exceeding CPU → throttled.
+          resources:
+            requests:
+              cpu: 100m       # 0.1 vCPU reserved
+              memory: 256Mi
+            limits:
+              cpu: 1000m      # burst up to 1 vCPU
+              memory: 1Gi

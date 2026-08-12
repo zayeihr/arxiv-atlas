@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent-ms-dashboard-service
+  labels:
+    app: agent-ms-dashboard
+spec:
+  type: ClusterIP
+  selector:
+    app: agent-ms-dashboard
+  ports:
+    - name: http
+      port: 8501
+      targetPort: http
+      protocol: TCP

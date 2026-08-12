@@ -1,0 +1,85 @@
+# ConfigMap: non-secret environment configuration for agent-ms.
+#
+# A ConfigMap holds plain (non-sensitive) config as key/value pairs. The
+# Deployment mounts every key here as an environment variable via `envFrom`
+# (see deployment.yaml), so each key below MUST match a field name on the
+# pydantic Settings class in app/configs/settings.py EXACTLY, case included —
+# pydantic-settings is case-insensitive by default, but we keep them identical
+# to avoid any ambiguity and to document intent.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  # This name is how other objects reference the ConfigMap. deployment.yaml's
+  # `configMapRef.name` must equal this string.
+  name: agent-ms-config
+data:
+  # IMPORTANT: ConfigMap `data` is typed map[string]string in the Kubernetes
+  # API. The API server REJECTS unquoted numerics/booleans here, so EVERY value
+  # is a quoted string — including the integer-looking ones (SPLIT_ABSOLUTE_FLOOR).
+  # pydantic-settings then coerces the string back to the declared type (e.g.
+  # int) when the app reads the env var.
+
+  # --- Core service identity (both are MANDATORY in settings.py) ---------------
+  # DeploymentEnv StrEnum: one of DEVT / STAGING / PROD / TESTING. From .env.
+  DEPLOYMENT_ENV: "DEVT"
+  # Free-form service name (used in titles/logs). From .env; note the space.
+  SERVICE_NAME: "Agent MS"
+
+  # The path prefix the Ingress mounts this service at (see k8s/ingress.yaml
+  # and both READMEs' port-allocation table). Same purpose as topic-ms's
+  # equivalent entry — affects OpenAPI/Swagger/ReDoc URL generation only, not
+  # actual routing (the Ingress's rewrite-target already strips the prefix).
+  # Overrides the settings.py default of "/template".
+  FASTAPI_ROOT_PATH: "/agent"
+
+  # --- Upstream: Topic MS ------------------------------------------------------
+  # The in-cluster DNS name of topic-ms's Service object.
+  #
+  #   "topic-ms-service" is the metadata.name of topic-ms's Service (a Service,
+  #   not a Pod). CoreDNS resolves this name cluster-wide to that Service's
+  #   stable ClusterIP, which load-balances to topic-ms's pods. Port 8000 is
+  #   the Service's `port`. (The fully-qualified form is
+  #   topic-ms-service.<namespace>.svc.cluster.local; the short name works from
+  #   any pod in the same namespace.)
+  #
+  # WHY THIS MUST NEVER BE LEFT UNSET:
+  #   settings.py defaults TOPIC_MS_BASE_URL to "http://localhost:8000". Inside
+  #   a pod, localhost is the POD ITSELF, not topic-ms. And agent-ms itself
+  #   serves /v1/proposals (app/tools.py calls GET {BASE}/v1/proposals) — so if
+  #   this fell back to the default, agent-ms's /v1/proposals handler would call
+  #   its OWN /v1/proposals endpoint, which calls itself again, recursing until
+  #   the 30s httpx timeout fires. A silent misconfiguration, not a crash — the
+  #   pod stays "healthy" while every topic-ms call loops back on itself. Always
+  #   set this explicitly.
+  #
+  # Keep this a host-only URL (scheme://host:port, no path). A trailing slash is
+  # harmless here, but a base URL WITH a path prefix and no trailing slash would
+  # mis-join against the "/v1/..." request paths in app/tools.py.
+  TOPIC_MS_BASE_URL: "http://topic-ms-service:8000"
+
+  # --- Taxonomy tuning (owned by agent-ms) ------------------------------------
+  # Gate-1 absolute floor for split candidates. int in settings.py; quoted here
+  # because ConfigMap values must be strings. From .env.
+  SPLIT_ABSOLUTE_FLOOR: "80"
+
+  # --- Bedrock (Claude reasoning nodes) ---------------------------------------
+  # AWS region for the Bedrock client. From .env (us-west-2 — deliberately NOT
+  # the settings.py default of us-east-1).
+  AWS_REGION: "us-west-2"
+
+  # BEDROCK_MODEL_ID: the cross-region inference-profile id for the Claude model
+  # (the us. prefix selects the US multi-region profile). Read by app/graph.py
+  # and passed straight into ChatBedrockConverse(model=...). Matches the
+  # settings.py default; set explicitly so the value isn't a hidden fallback.
+  # Only exercised by Bedrock-backed routes (passes/heartbeat/approve) — the
+  # read-only topic-ms routes never touch it.
+  BEDROCK_MODEL_ID: "us.anthropic.claude-opus-4-8"
+
+  # --- OpenTelemetry: disable all exporters -----------------------------------
+  # "none" turns each OTel signal exporter off so the app doesn't try to reach a
+  # collector that isn't deployed. These are read by the OTel SDK from the
+  # environment, not by settings.py (extra="ignore" means settings.py harmlessly
+  # ignores them).
+  OTEL_TRACES_EXPORTER: "none"
+  OTEL_METRICS_EXPORTER: "none"
+  OTEL_LOGS_EXPORTER: "none"

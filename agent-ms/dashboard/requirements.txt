@@ -1,0 +1,10 @@
+# Dashboard-only dependencies — deliberately separate from the top-level
+# requirements.txt (which is `pdm export --prod`'d from pyproject.toml and
+# excludes the `dev` group streamlit lives in on purpose, so the API image
+# doesn't carry UI/dev tooling it never uses).
+#
+# dashboard/app.py has no import on the rest of app/ (no FastAPI, no boto3, no
+# langgraph) — it's a plain HTTP client — so it only needs these two, not the
+# full API image's dependency tree.
+requests==2.32.3
+streamlit>=1.39.0,<1.50.0

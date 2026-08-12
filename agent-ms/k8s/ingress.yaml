@@ -1,0 +1,62 @@
+# Ingress: the one thing a human's browser hits from OUTSIDE the cluster.
+# Everything else (dashboard -> topic-ms/agent-ms, agent-ms -> topic-ms) stays
+# on ClusterIP + in-cluster DNS and never touches this.
+#
+# Requires minikube's ingress addon: `minikube addons enable ingress`.
+#
+# Path scheme matches the "Port Allocation ... & Ingress Routes" table already
+# in both services' README.md (topic-ms -> /topic, agent-ms -> /model/agent),
+# just realized as an actual Ingress instead of only documented:
+#   /            -> the dashboard (the human landing page)
+#   /topic/...   -> topic-ms's own Swagger/ReDoc/API, prefix stripped
+#   /agent/...   -> agent-ms's own Swagger/ReDoc/review page/API, prefix stripped
+#
+# The rewrite-target annotation is what strips /topic or /agent before the
+# request reaches the pod — topic-ms/agent-ms still only know about their own
+# un-prefixed routes (e.g. /v1/topics/distribution). FASTAPI_ROOT_PATH in each
+# service's ConfigMap (set to /topic and /agent respectively) is the other
+# half: it tells FastAPI what prefix a human sees, purely so the OpenAPI
+# schema and doc pages (Swagger UI, ReDoc) link to the RIGHT external URL —
+# it does not affect routing.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: atlas-ingress
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /$2
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          # Order matters here: nginx matches top-to-bottom for equally
+          # specific regex paths, so the two prefixed routes must come before
+          # the catch-all "/" route or it would swallow everything.
+          - path: /topic(/|$)(.*)
+            pathType: ImplementationSpecific
+            backend:
+              service:
+                name: topic-ms-service
+                port:
+                  number: 8000
+          - path: /agent(/|$)(.*)
+            pathType: ImplementationSpecific
+            backend:
+              service:
+                name: agent-ms-service
+                port:
+                  number: 8001
+          # Two capture groups on purpose, matching /topic and /agent above:
+          # rewrite-target's "$2" is shared across every path rule in this one
+          # Ingress object (the annotation applies at the Ingress level, not
+          # per-path), so this rule needs group 2 to mean the same thing — the
+          # whole matched path — or "/static/js/..." etc. get silently
+          # rewritten to just "/" and the dashboard serves its own index.html
+          # fallback for every asset request instead of the real file.
+          - path: /()(.*)
+            pathType: ImplementationSpecific
+            backend:
+              service:
+                name: agent-ms-dashboard-service
+                port:
+                  number: 8501

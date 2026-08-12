@@ -1,0 +1,19 @@
+.venv
+__pycache__
+
+# pdm
+.pdm-python
+
+.env
+
+# k8s: neither the real (populated) Secret nor the placeholder template is
+# committed — the monorepo root .gitignore also excludes secret.example.yaml, so
+# the Secret's key list stays out of the public copy. Both files live on disk
+# only; the credentials they need are documented in the root .env.template.
+k8s/secret.yaml
+k8s/secret.example.yaml
+
+# log
+/log
+
+# JOURNEY.md is deliberately NOT ignored — the README links it as a build journal.

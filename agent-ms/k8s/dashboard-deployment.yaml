@@ -1,0 +1,65 @@
+# Deployment for the Streamlit operator dashboard. Separate from agent-ms's
+# own deployment.yaml on purpose: dashboard/app.py is a standalone HTTP client
+# (see dashboard/Dockerfile) with its own lean image, so it's its own
+# Deployment + Service rather than another container in the agent-ms pod.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-ms-dashboard
+  labels:
+    app: agent-ms-dashboard
+spec:
+  # Streamlit holds no state of its own (see dashboard/app.py's docstring) —
+  # every request re-derives everything from Topic MS / Agent MS over HTTP —
+  # so unlike topic-ms this COULD scale past 1 replica if ever needed. Left at
+  # 1 for now since a demo dashboard doesn't need it.
+  replicas: 1
+  selector:
+    matchLabels:
+      app: agent-ms-dashboard
+  template:
+    metadata:
+      labels:
+        app: agent-ms-dashboard
+    spec:
+      containers:
+        - name: agent-ms-dashboard
+          image: agent-ms-dashboard:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8501
+              name: http
+          env:
+            # In-cluster DNS names, not localhost/port-forward addresses —
+            # this pod reaches its two backends the same way any other pod
+            # does (see agent-ms-config's TOPIC_MS_BASE_URL for the same
+            # pattern). Bypasses the Ingress entirely for these calls; the
+            # Ingress (ingress.yaml) is only for a human's browser to reach
+            # all three services from outside the cluster.
+            - name: TOPIC_MS_URL
+              value: "http://topic-ms-service:8000"
+            - name: AGENT_MS_URL
+              value: "http://agent-ms-service:8001"
+          # Streamlit's built-in health endpoint (returns 200 "ok" once the
+          # app has finished booting) — no custom /health route needed here.
+          startupProbe:
+            httpGet:
+              path: /_stcore/health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /_stcore/health
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /_stcore/health
+              port: http
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi

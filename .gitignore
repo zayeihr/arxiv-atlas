@@ -1,0 +1,56 @@
+# ---- Secrets: never commit --------------------------------------------------
+# Each service's own .gitignore already lists these. They are repeated here so
+# the monorepo stays safe even if a service-level .gitignore is edited, and
+# because this repo is public. Patterns without a slash match at any depth, so
+# these cover the root .env as well as agent-ms/ and topic-ms/.
+#
+# The root .env is the single source of truth for real values; the per-service
+# .env files hold only ${ATLAS_*} pointers into it. Both are ignored anyway —
+# a pointer file is worthless without the globals, and a stray real value in
+# one must never leak.
+.env
+# ...and any variant (.env.local, .env.prod, .env.bak.premigration), except the
+# committed templates.
+.env.*
+!.env.template
+!.env.example
+secret.yaml
+# secret.example.yaml is ignored too. It carries only PASTE_HERE placeholders, so
+# this is belt-and-braces rather than a leak fix — but it keeps the shape of the
+# k8s Secret (which keys each service expects) out of the public copy, and means
+# no file named secret* can ever be committed by accident. The credentials it
+# would list are documented in .env.template instead.
+secret.example.yaml
+
+# ---- Python -----------------------------------------------------------------
+.venv/
+__pycache__/
+*.py[cod]
+.pdm-python
+.pdm-build/
+
+# ---- Tool caches ------------------------------------------------------------
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# ---- Logs -------------------------------------------------------------------
+log/
+*.log
+
+# ---- Internal working notes -------------------------------------------------
+# Personal status memo: names people, enumerates unset CI/CD variables, and
+# inventories which internal access is missing. Kept on disk, never published.
+scratch_deployment_status_brief.txt
+
+# ---- Office / OS junk -------------------------------------------------------
+# Excel writes a ~$<name>.xlsx lock file next to any open workbook.
+~$*
+.DS_Store
+Thumbs.db
+
+# ---- Retired per-service GitLab git dirs ------------------------------------
+# agent-ms/ and topic-ms/ were each their own git repo before being flattened
+# into this monorepo. Their original .git dirs are kept outside this tree, but
+# this rule catches any left in place.
+.git-gitlab-backup/

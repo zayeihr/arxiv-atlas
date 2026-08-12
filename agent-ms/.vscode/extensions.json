@@ -1,0 +1,12 @@
+{
+    "recommendations": [
+        "ms-python.python",
+        "ms-python.vscode-pylance",
+        "charliermarsh.ruff",
+        "njpwerner.autodocstring",
+        "kevinrose.vsc-python-indent",
+        "tamasfe.even-better-toml",
+        "eamodio.gitlens",
+        "visualstudioexptteam.vscodeintellicode"
+    ]
+}

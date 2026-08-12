@@ -1,0 +1,36 @@
+# Service: gives the agent-ms pods a stable in-cluster network identity.
+#
+# Pods are ephemeral and get new IPs when recreated. A Service provides one
+# fixed name + ClusterIP that load-balances across all matching pods, so other
+# services address "agent-ms-service" instead of chasing pod IPs. (This is the
+# same mechanism topic-ms uses — its Service name is what agent-ms dials via
+# TOPIC_MS_BASE_URL in the ConfigMap.)
+apiVersion: v1
+kind: Service
+metadata:
+  # THIS name is the cluster-internal DNS hostname other pods use to reach
+  # agent-ms (e.g. http://agent-ms-service:8001). CoreDNS resolves it.
+  name: agent-ms-service
+  labels:
+    app: agent-ms
+spec:
+  # ClusterIP = reachable only from inside the cluster (the default type). No
+  # external exposure — that would need NodePort/LoadBalancer or an Ingress.
+  type: ClusterIP
+  # Which pods to send traffic to: every pod whose labels match. This must match
+  # the pod template labels in deployment.yaml (app: agent-ms).
+  selector:
+    app: agent-ms
+  ports:
+      # Human-readable name for this port entry.
+    - name: http
+      # Port the Service listens on (what callers hit: agent-ms-service:8001).
+      # 8001, not topic-ms's 8000 — see README.md's port-allocation table.
+      port: 8001
+      # Where the Service forwards to on the pod. Using the NAME "http" (not the
+      # number) makes this resolve to the container's named port from
+      # deployment.yaml — if the containerPort number ever changes, only the
+      # deployment's port definition needs updating, not this Service.
+      targetPort: http
+      # TCP is the default, stated explicitly for clarity.
+      protocol: TCP
