@@ -1,0 +1,96 @@
+# Whole-stack local run: broker + both services + the review dashboard.
+#
+# MongoDB is deliberately NOT a service here. Classification uses Atlas
+# `$vectorSearch` against an auto-embedding index (Voyage voyage-4-large) —
+# a feature of Atlas, not of the `mongo` server image — so a local container
+# cannot serve it. Point MONGODB_URI at a real Atlas cluster in
+# topic-ms/.env instead. See topic-ms/atlas_articles_vector_index.json for
+# the index definition to create there.
+#
+# Config comes from ONE file: the root .env, which Compose also auto-loads as
+# its own interpolation source. Each service's .env holds only pointers
+# (MONGODB_URI=${ATLAS_MONGODB_URI}), and Compose expands them from the root
+# .env while reading env_file — the same resolution python-dotenv does for a
+# bare-metal run, so both paths agree. Containers therefore receive resolved
+# values and never the ATLAS_* globals; .env is in each .dockerignore, so
+# nothing is baked into an image layer either.
+#
+# Prerequisites:
+#   cp .env.template .env                     # real values go HERE, only here
+#   cp topic-ms/.env.template topic-ms/.env   # pointers, no editing needed
+#   cp agent-ms/.env.template agent-ms/.env   # pointers, no editing needed
+#   docker compose up
+
+services:
+  # Local broker so the ingest queue works without CloudAMQP.
+  # Management UI on http://localhost:15672 (guest/guest).
+  rabbitmq:
+    image: rabbitmq:3-management
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Owns the data: consumes submissions, classifies them, serves the taxonomy API.
+  topic-ms:
+    build: ./topic-ms
+    ports:
+      - "8000:8000"
+    env_file:
+      - ./topic-ms/.env
+    environment:
+      # Override the broker in .env to the sidecar above. Comment this block
+      # out to use whatever RABBITMQ_* the .env specifies (e.g. CloudAMQP).
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      RABBITMQ_USER: guest
+      RABBITMQ_PASS: guest
+      RABBITMQ_VHOST: ""
+      # Docs live at the container root locally; the /topic prefix only exists
+      # behind the Ingress (see agent-ms/k8s/ingress.yaml).
+      FASTAPI_ROOT_PATH: ""
+      # The OTLP gRPC exporter isn't installed, so leave the SDK instrumented
+      # but exporting nowhere — same setting as k8s/configmap.yaml.
+      OTEL_TRACES_EXPORTER: "none"
+      OTEL_METRICS_EXPORTER: "none"
+      OTEL_LOGS_EXPORTER: "none"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  # Stateless reasoner. This container serves the proposal API; a maintenance
+  # pass is a separate one-shot:
+  #   docker compose exec agent-ms python -m app.run
+  agent-ms:
+    build: ./agent-ms
+    ports:
+      - "8001:8001"
+    env_file:
+      - ./agent-ms/.env
+    environment:
+      TOPIC_MS_BASE_URL: http://topic-ms:8000
+      FASTAPI_ROOT_PATH: ""
+      OTEL_TRACES_EXPORTER: "none"
+      OTEL_METRICS_EXPORTER: "none"
+      OTEL_LOGS_EXPORTER: "none"
+    depends_on:
+      - topic-ms
+
+  # Streamlit proposal-review UI on http://localhost:8501.
+  # Build context is ./agent-ms because the Dockerfile copies ./dashboard/*.
+  dashboard:
+    build:
+      context: ./agent-ms
+      dockerfile: dashboard/Dockerfile
+    ports:
+      - "8501:8501"
+    environment:
+      TOPIC_MS_URL: http://topic-ms:8000
+      AGENT_MS_URL: http://agent-ms:8001
+    depends_on:
+      - topic-ms
+      - agent-ms
